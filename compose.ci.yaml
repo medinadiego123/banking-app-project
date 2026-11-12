@@ -1,0 +1,5 @@
+# CI compatibility target. Local development continues to use MongoDB 8.0.
+# This maintained MongoDB 7.0 image uses Ubuntu 22.04 (Jammy) userspace.
+services:
+  mongo:
+    image: mongo:7.0.45-jammy

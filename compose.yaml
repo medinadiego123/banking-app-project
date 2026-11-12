@@ -1,0 +1,64 @@
+# Local development only. No production credentials or data.
+services:
+  # Financial records. Host port 5433 maps to port 5432 inside Docker.
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: banking
+      POSTGRES_USER: banking
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:${BANK_POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U banking -d banking"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  # Employee notes and audit events, stored in a persistent named volume.
+  mongo:
+    image: mongo:8.0
+    ports:
+      - "127.0.0.1:${BANK_MONGO_PORT:-27017}:27017"
+    volumes:
+      - mongodata:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand({ping:1}).ok === 1 ? 0 : 1)"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  # Set up tables/indexes and convert legacy note categories into tags.
+  initialize:
+    profiles: [web]
+    build: .
+    image: revature-banking:local
+    environment: &bank-environment
+      BANK_JDBC_URL: jdbc:postgresql://postgres:5432/banking
+      BANK_DB_USER: banking
+      BANK_DB_PASSWORD: ''
+      BANK_MONGO_URI: mongodb://mongo:27017/?serverSelectionTimeoutMS=3000
+      BANK_MONGO_DATABASE: banking
+      BANK_PUBLIC_ORIGIN: ${BANK_PUBLIC_ORIGIN:-}
+      BANK_DEMO_PASSWORD: ${BANK_DEMO_PASSWORD:-}
+    command: [java, -jar, /app/banking.jar, --init-db]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+  # Start the browser app after database setup succeeds.
+  web:
+    profiles: [web]
+    build: .
+    image: revature-banking:local
+    environment: *bank-environment
+    command: [java, -jar, /app/banking.jar, "${BANK_WEB_MODE:---web-demo}"]
+    ports:
+      - "127.0.0.1:${BANK_WEB_PORT:-8080}:8080"
+    depends_on:
+      initialize:
+        condition: service_completed_successfully
+volumes:
+  pgdata:
+  mongodata:
