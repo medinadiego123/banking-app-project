@@ -1,0 +1,8 @@
+/target/
+/application.properties
+/.env
+/.idea/
+*.iml
+
+/node_modules/
+/test-results/

@@ -1,0 +1,9 @@
+.git
+.agents
+.codex
+target
+node_modules
+test-results
+application.properties
+.env
+*.log

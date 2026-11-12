@@ -1,0 +1,10 @@
+# Copy to application.properties (ignored by Git), or set the corresponding environment variables.
+# BANK_JDBC_URL, BANK_DB_USER, BANK_DB_PASSWORD, BANK_MONGO_URI, BANK_MONGO_DATABASE
+bank.jdbc.url=jdbc:postgresql://<host>:5432/<database>
+bank.db.user=<username>
+bank.db.password=<password>
+bank.mongo.uri=mongodb://<host>:27017/?serverSelectionTimeoutMS=3000
+bank.mongo.database=<database>
+
+# Optional demo credential: set BANK_DEMO_PASSWORD securely in your environment.
+# If absent, --web-demo generates and retains a random credential in memory.
