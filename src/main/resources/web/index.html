@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#183f35" />
+    <meta
+      name="description"
+      content="Revature Banking — a clearer view of your everyday finances."
+    />
+    <title>Revature — Personal banking</title>
+    <!-- CSS controls the appearance. The SVG file supplies the browser-tab icon. -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/styles.css" />
+    <!-- defer waits until the page structure is ready before running our JavaScript. -->
+    <script src="/app.js" defer></script>
+  </head>
+  <!-- JavaScript fills #app with screens, #toasts with messages, and #modal with pop-up forms. -->
+  <body>
+    <div id="app">
+      <div class="boot">
+        <span class="brand-mark">r.</span>
+        <p>Getting your banking ready…</p>
+      </div>
+    </div>
+    <div id="toasts" aria-live="polite" aria-atomic="false"></div>
+    <dialog id="modal" aria-labelledby="modal-title"></dialog>
+    <noscript
+      >This application needs JavaScript enabled to securely connect to your accounts.</noscript
+    >
+  </body>
+</html>
