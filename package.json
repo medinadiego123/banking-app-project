@@ -1,0 +1,8 @@
+{
+  "name": "revature-banking-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Browser verification for the Java-served Revature Banking frontend",
+  "scripts": {"test:e2e": "node --test tests/web.e2e.cjs"},
+  "devDependencies": {"playwright": "1.62.1"}
+}
