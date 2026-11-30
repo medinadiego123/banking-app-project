@@ -114,6 +114,50 @@ The [SQL schema](src/main/resources/db/schema.sql) defines:
 | `accounts` | ID, customer foreign key, type, status, balance |
 | `transactions` | UUID, operation UUID, account/counterparty foreign keys, type, amount, resulting balance, timestamp, optional employee foreign key |
 
+PostgreSQL entity-relationship diagram:
+
+```mermaid
+erDiagram
+    CUSTOMERS {
+        BIGINT id PK
+        VARCHAR username UK
+        TEXT password_hash
+        VARCHAR name
+        VARCHAR email UK
+    }
+    EMPLOYEES {
+        BIGINT id PK
+        VARCHAR username UK
+        TEXT password_hash
+        VARCHAR name
+    }
+    ACCOUNTS {
+        BIGINT id PK
+        BIGINT customer_id FK
+        VARCHAR type
+        VARCHAR status
+        NUMERIC balance
+    }
+    TRANSACTIONS {
+        UUID id PK
+        UUID operation_id
+        BIGINT account_id FK
+        BIGINT counterparty_account_id FK
+        VARCHAR type
+        NUMERIC amount
+        NUMERIC resulting_balance
+        TIMESTAMPTZ created_at
+        BIGINT initiated_by_employee_id FK
+    }
+
+    CUSTOMERS ||--o{ ACCOUNTS : owns
+    ACCOUNTS ||--o{ TRANSACTIONS : records
+    ACCOUNTS o|--o{ TRANSACTIONS : counterparty
+    EMPLOYEES o|--o{ TRANSACTIONS : initiates
+```
+
+`account_id` is the account whose transaction row is being recorded; `counterparty_account_id` is optional and points to the other account in a transfer or wire. Paired transfer rows share an `operation_id`. `initiated_by_employee_id` is optional for customer transactions and populated for employee wires.
+
 Customers own accounts, and accounts have transactions. Wires identify the employee who initiated them.
 
 Money uses `NUMERIC(19,2)` in PostgreSQL and `BigDecimal` in Java. Transfers lock accounts in a consistent order and save both balances and transaction records together. Failure before commit rolls back the operation.
