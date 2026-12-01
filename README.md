@@ -82,17 +82,29 @@ Compose starts Mailpit with the web profile. Set `BANK_MAILPIT_PORT` in `.env` t
 
 ## Run the console
 
-The console is the required project interface. With Docker Desktop running:
+From the project folder containing `compose.yaml`, start Docker Desktop and wait for the engine to be running. Then start and initialize the databases:
 
 ```bash
 docker compose --profile web up --build -d postgres mongo initialize
-docker compose --profile web run --rm web java -jar /app/banking.jar --seed-employee
-docker compose --profile web run --rm web java -jar /app/banking.jar
 ```
 
-The employee setup command asks you to choose your own credentials. Customers register from the opening menu. Passwords require 12–128 characters.
+To create your own employee login, run:
 
-Menus show the options available to the signed-in role, including help tickets and customer password changes. When Mailpit is configured, customers can request a reset from the opening menu and open the link in the web app. Employee option 9 searches notes. Leave the account ID blank to search all accounts, enter comma-separated tags, and choose ANY or ALL matching.
+```bash
+docker compose --profile web run --rm web java -jar banking.jar --seed-employee
+```
+
+Enter a username, full name, and a password of 12–128 characters. Once the command reports **Employee created**, use **Employee access** in the browser or sign in as an employee in the console. Run the setup command once per employee account. To try the employee features in the browser without setting up credentials, select **Employee demo** when demo mode is enabled.
+
+To start the console:
+
+```bash
+docker compose --profile web run --rm web java -jar banking.jar
+```
+
+These commands use the same syntax in PowerShell, Git Bash, UCRT64, macOS, and Linux. The container starts in `/app`, so `banking.jar` is sufficient. If an older command reports `Unable to access jarfile C:/Program Files/Git/app/banking.jar`, use the relative path shown above.
+
+Customers register from the console's opening menu. Menus show the options available to the signed-in role, including help tickets and customer password changes. When Mailpit is configured, customers can request a reset from the opening menu and open the link in the web app. Employee option 9 searches notes. Leave the account ID blank to search all accounts, enter comma-separated tags, and choose ANY or ALL matching.
 
 ## Project structure
 
