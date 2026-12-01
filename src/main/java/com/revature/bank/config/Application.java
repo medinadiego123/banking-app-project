@@ -38,7 +38,17 @@ public final class Application implements AutoCloseable {
                                                         .readTimeout(3, TimeUnit.SECONDS))
                                 .build());
         records = new MongoRecordsDao(client.getDatabase(database));
-        service = new BankService(bank, records, records);
+        String mailpitUrl = System.getenv("BANK_MAILPIT_URL");
+        ResetMailer mailer = mailpitUrl == null || mailpitUrl.isBlank() ? null
+                : new MailpitResetMailer(mailpitUrl, resetOrigin());
+        service = new BankService(bank, records, records, java.time.Clock.systemUTC(), mailer);
+    }
+
+    private static String resetOrigin() {
+        String origin = System.getenv("BANK_PUBLIC_ORIGIN");
+        if (origin != null && !origin.isBlank()) return origin;
+        return System.getenv().getOrDefault("BANK_RESET_ORIGIN",
+                "http://localhost:" + System.getenv().getOrDefault("BANK_HTTP_PORT", "8080"));
     }
 
     // The web and console interfaces both receive this same business service.

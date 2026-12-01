@@ -12,6 +12,7 @@ PostgreSQL stores customers, employees, accounts, and transactions. MongoDB stor
 - Deposit, withdraw, and transfer money.
 - View and filter transaction history.
 - Close active accounts with a zero balance.
+- Open help tickets, read replies, and change or reset their password.
 
 **Employees can:**
 - Search customers and review accounts.
@@ -20,6 +21,7 @@ PostgreSQL stores customers, employees, accounts, and transactions. MongoDB stor
 - Create tagged notes and manage private drafts.
 - Review suspicious activity and resolve flags.
 - View and filter employee activity logs.
+- Reply to, close, and reopen help tickets.
 
 ## Start the web app
 
@@ -70,6 +72,14 @@ If a port is occupied, stop the older app or change `BANK_POSTGRES_PORT`, `BANK_
 
 **Do not run `docker compose down -v` unless you want to delete the local database volumes.**
 
+## Help tickets and password recovery
+
+Customers create and view their own tickets under **Help tickets**. Employees use the same menu to reply, close, or reopen tickets. Closed tickets remain visible, and employees can reply after reopening them.
+
+Registered customers can change their password under **My profile**. To reset a forgotten password, select **Forgot password?** on the customer sign-in screen and enter the email on the account. Open the reset email in the local Mailpit inbox at **http://localhost:8025**. A link expires after 30 minutes, works once, and is replaced when the customer requests a new one. Changing or resetting a password signs the customer out of existing sessions. Managed demo accounts keep their demo credentials.
+
+Compose starts Mailpit with the web profile. Set `BANK_MAILPIT_PORT` in `.env` to change the inbox port. For a Java process running directly on your machine, start Mailpit with `docker compose --profile web up -d mailpit` and set `BANK_MAILPIT_URL=http://localhost:8025` in the Java process environment. Set `BANK_RESET_ORIGIN` if customers use a different web address. If set, `BANK_PUBLIC_ORIGIN` takes precedence.
+
 ## Run the console
 
 The console is the required project interface. With Docker Desktop running:
@@ -82,7 +92,7 @@ docker compose --profile web run --rm web java -jar /app/banking.jar
 
 The employee setup command asks you to choose your own credentials. Customers register from the opening menu. Passwords require 12–128 characters.
 
-Menus show the options available to the signed-in role. Employee option 9 searches notes. Leave the account ID blank to search all accounts, enter comma-separated tags, and choose ANY or ALL matching.
+Menus show the options available to the signed-in role, including help tickets and customer password changes. When Mailpit is configured, customers can request a reset from the opening menu and open the link in the web app. Employee option 9 searches notes. Leave the account ID blank to search all accounts, enter comma-separated tags, and choose ANY or ALL matching.
 
 ## Project structure
 
@@ -285,11 +295,11 @@ Browser tests need Node.js and a disposable running demo app:
 ```bash
 npm ci
 npx playwright install chromium
-npm run test:e2e
+BANK_TEST_MAILPIT_URL=http://localhost:8025 npm run test:e2e
 ```
 
-Tests cover banking rules, permissions, tags, notes, drafts, failures, and console/web flows. Reports are saved under `target/` and `test-results/`.
+Set `BANK_TEST_MAILPIT_URL` to include the browser recovery test, and configure the web app to use the same inbox. Tests cover banking rules, permissions, tickets, password recovery, tags, notes, drafts, failures, and console/web flows. Reports are saved under `target/` and `test-results/`.
 
 GitHub Actions runs the suites. Local Compose uses MongoDB 8; CI uses MongoDB 7.0.45 through `compose.ci.yaml`.
 
-This is an educational project, not a real payment service. Production deployment, MFA, and password recovery are outside its scope.
+This is an educational project, not a real payment service. Production deployment and MFA are outside its scope.

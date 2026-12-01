@@ -22,4 +22,11 @@ public interface CustomerDao {
     List<Customer> searchCustomers(String query);
 
     Customer updateCustomer(long id, String name, String email);
+    boolean changeCustomerPassword(long id, String currentHash, String newHash);
+
+    boolean issuePasswordReset(String email, String digest, java.time.Instant expiresAt);
+
+    boolean passwordResetValid(String digest, java.time.Instant now);
+
+    Optional<Long> redeemPasswordReset(String digest, java.time.Instant now, String newHash);
 }

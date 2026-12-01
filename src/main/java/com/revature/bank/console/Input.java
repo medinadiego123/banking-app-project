@@ -26,12 +26,16 @@ public final class Input {
 
     // Hide typed passwords when a real terminal supports it. Clear these arrays after use.
     public char[] password() {
+        return password("Password");
+    }
+
+    public char[] password(String prompt) {
         if (System.console() != null) {
-            char[] result = System.console().readPassword("Password: ");
+            char[] result = System.console().readPassword("%s: ", prompt);
             if (result == null) throw new End();
             return result;
         }
-        return line("Password (input visible without an interactive terminal)").toCharArray();
+        return line(prompt + " (input visible without an interactive terminal)").toCharArray();
     }
 
     // Convert the answer to a long ID. The service checks that it is positive and exists.

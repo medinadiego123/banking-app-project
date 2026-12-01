@@ -99,7 +99,8 @@ public final class WebServer implements AutoCloseable {
     private void expire() {
         sessions.forEach(
                 (key, value) -> {
-                    if (value.expires.isBefore(Instant.now()) && sessions.remove(key, value))
+                    if ((value.expires.isBefore(Instant.now()) || !bank.isAuthenticated(value.serviceSession))
+                            && sessions.remove(key, value))
                         bank.logout(value.serviceSession);
                 });
         attempts.entrySet()
@@ -144,6 +145,14 @@ public final class WebServer implements AutoCloseable {
                 authenticate(exchange, path, body);
                 return;
             }
+            if (path.equals("/api/forgot-password") || path.equals("/api/reset-password")) {
+                throttle(exchange, true);
+                if (path.equals("/api/forgot-password"))
+                    bank.requestPasswordReset(string(body, "email"));
+                else bank.resetPassword(string(body, "token"), string(body, "newPassword").toCharArray());
+                send(exchange, 200, wrap(true));
+                return;
+            }
             BrowserSession session = session(exchange);
             String csrf = exchange.getRequestHeaders().getFirst("X-CSRF-Token");
             if (csrf == null
@@ -153,6 +162,8 @@ public final class WebServer implements AutoCloseable {
                 throw new HttpError(
                         403, "Your security token expired. Refresh the page and try again.");
             synchronized (session) {
+                if (!bank.isAuthenticated(session.serviceSession))
+                    throw new HttpError(401, "Your session ended. Please sign in.");
                 if (path.equals("/api/logout")) {
                     sessions.values().remove(session);
                     bank.logout(session.serviceSession);
@@ -180,7 +191,10 @@ public final class WebServer implements AutoCloseable {
                 if (session.requests.size() >= 256)
                     throw new HttpError(409, "Please sign in again to continue this session.");
                 byte[] response = json.writeValueAsBytes(post(session.serviceSession, path, body));
-                session.requests.put(key, new Cached(fingerprint, response));
+                if (path.equals("/api/change-password")) {
+                    sessions.values().remove(session);
+                    cookie(exchange, "", 0);
+                } else session.requests.put(key, new Cached(fingerprint, response));
                 bytes(exchange, 200, response);
             }
         } catch (HttpError e) {
@@ -220,7 +234,8 @@ public final class WebServer implements AutoCloseable {
     // GET reads data. POST below requests changes. Both delegate banking rules to BankService.
     private Object get(HttpExchange x, String path) {
         if (path.equals("/api/config"))
-            return wrap(Map.of("demoEnabled", demo != null, "currency", "USD"));
+            return wrap(Map.of("demoEnabled", demo != null, "currency", "USD",
+                    "passwordRecoveryEnabled", bank.passwordRecoveryEnabled()));
         if (path.equals("/api/health")) return wrap(Map.of("status", "up"));
         BrowserSession browser = session(x);
         Session s = browser.serviceSession;
@@ -229,6 +244,8 @@ public final class WebServer implements AutoCloseable {
             case "/api/session" -> identity(browser);
             case "/api/accounts" -> wrap(bank.myAccounts(s));
             case "/api/profile" -> wrap(bank.profile(s));
+            case "/api/tickets" -> wrap(bank.tickets(s));
+            case "/api/ticket" -> wrap(bank.ticket(s, number(q.get("ticketId"))));
             case "/api/customers" -> bank.searchCustomers(s, q.getOrDefault("q", ""));
             case "/api/customer-accounts" -> bank.customerAccounts(s, number(q.get("customerId")));
             case "/api/account" -> bank.account(s, number(q.get("accountId")));
@@ -273,6 +290,17 @@ public final class WebServer implements AutoCloseable {
                     wrap(bank.openAccount(s, requiredEnum(b, "type", AccountType.class)));
             case "/api/profile" ->
                     wrap(bank.updateProfile(s, string(b, "name"), string(b, "email")));
+            case "/api/tickets" -> wrap(bank.createTicket(s, string(b, "subject"), string(b, "message")));
+            case "/api/ticket-reply" ->
+                    wrap(bank.replyToTicket(s, number(string(b, "ticketId")), string(b, "message")));
+            case "/api/ticket-status" ->
+                    wrap(bank.setTicketStatus(s, number(string(b, "ticketId")),
+                            requiredEnum(b, "status", TicketStatus.class)));
+            case "/api/change-password" -> {
+                bank.changePassword(s, string(b, "currentPassword").toCharArray(),
+                        string(b, "newPassword").toCharArray());
+                yield wrap(true);
+            }
             case "/api/close-account" -> wrap(bank.closeAccount(s, number(string(b, "accountId"))));
             case "/api/deposit" -> wrap(bank.deposit(s, number(string(b, "accountId")), money(b)));
             case "/api/withdraw" ->
@@ -354,7 +382,7 @@ public final class WebServer implements AutoCloseable {
     // 4. SIGN-IN AND SESSION COOKIES
     // Login verifies the role/credentials, replaces old browser access, and sets a fresh cookie.
     private void authenticate(HttpExchange x, String path, JsonNode body) throws IOException {
-        throttle(x);
+        throttle(x, false);
         if (path.equals("/api/register")) {
             var customer =
                     bank.register(
@@ -410,10 +438,11 @@ public final class WebServer implements AutoCloseable {
                         browser.expires));
     }
 
-    private void throttle(HttpExchange x) {
+    private void throttle(HttpExchange x, boolean recovery) {
         if (attempts.size() > 10_000) expire();
         String address = x.getRemoteAddress().getAddress().getHostAddress();
-        Attempts a = attempts.computeIfAbsent(address, ignored -> new Attempts());
+        String key = (recovery ? "recovery:" : "login:") + address;
+        Attempts a = attempts.computeIfAbsent(key, ignored -> new Attempts());
         synchronized (a) {
             if (System.currentTimeMillis() - a.start >= 60_000) {
                 a.start = System.currentTimeMillis();
@@ -421,7 +450,9 @@ public final class WebServer implements AutoCloseable {
             }
             if (++a.count > 20) {
                 x.getResponseHeaders().set("Retry-After", "60");
-                throw new HttpError(429, "Too many sign-in attempts. Please wait a minute.");
+                throw new HttpError(429, recovery
+                        ? "Too many password recovery attempts. Please wait a minute."
+                        : "Too many sign-in attempts. Please wait a minute.");
             }
         }
     }
@@ -429,7 +460,7 @@ public final class WebServer implements AutoCloseable {
     private BrowserSession session(HttpExchange x) {
         String token = cookieToken(x);
         BrowserSession s = token == null ? null : sessions.get(token);
-        if (s == null || s.expires.isBefore(Instant.now())) {
+        if (s == null || s.expires.isBefore(Instant.now()) || !bank.isAuthenticated(s.serviceSession)) {
             if (s != null && sessions.remove(token, s)) bank.logout(s.serviceSession);
             throw new HttpError(401, "Your session ended. Please sign in.");
         }

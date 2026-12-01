@@ -132,4 +132,12 @@ public final class Models {
             warnings = List.copyOf(warnings);
         }
     }
+    public enum TicketStatus { OPEN, CLOSED }
+
+    public record HelpTicket(long id, long customerId, String subject, TicketStatus status,
+                             Instant createdAt) {}
+
+    public record TicketReply(long employeeId, String message, Instant createdAt) {}
+
+    public record TicketThread(HelpTicket ticket, String message, List<TicketReply> replies) {}
 }

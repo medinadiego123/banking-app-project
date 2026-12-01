@@ -107,6 +107,94 @@ class PersistenceIT {
     }
 
     @Test
+    void ticketsArePrivateAndEmployeesCanReplyCloseAndReopen() {
+        var other = service.login(Role.CUSTOMER, "bob", PASSWORD.toCharArray());
+        var ticket = service.createTicket(customer, "Account question", "How can I find my history?");
+        assertEquals(TicketStatus.OPEN, ticket.status());
+        assertEquals(List.of(ticket), service.tickets(customer));
+        assertEquals(List.of(ticket), service.tickets(employee));
+        assertTrue(service.tickets(other).isEmpty());
+        assertThrows(BankException.class, () -> service.ticket(other, ticket.id()));
+        assertThrows(BankException.class, () -> service.createTicket(employee, "Subject", "Message"));
+        assertThrows(BankException.class, () -> service.replyToTicket(other, ticket.id(), "Reply"));
+        assertThrows(BankException.class, () -> service.setTicketStatus(customer, ticket.id(), TicketStatus.CLOSED));
+
+        var reply = service.replyToTicket(employee, ticket.id(), "Go to Transactions.");
+        service.setTicketStatus(employee, ticket.id(), TicketStatus.CLOSED);
+        var thread = service.ticket(customer, ticket.id());
+        assertEquals(TicketStatus.CLOSED, thread.ticket().status());
+        assertEquals("How can I find my history?", thread.message());
+        assertEquals(staff, reply.employeeId());
+        assertEquals(List.of(reply), thread.replies());
+        assertThrows(BankException.class, () -> service.replyToTicket(employee, ticket.id(), "Another reply"));
+        service.setTicketStatus(employee, ticket.id(), TicketStatus.OPEN);
+        service.replyToTicket(employee, ticket.id(), "Let us know if you need more help.");
+        assertEquals(2, service.ticket(customer, ticket.id()).replies().size());
+    }
+
+    @Test
+    void recoveryExpiresAndRevokesLinksAndSessions() throws Exception {
+        Instant now = Instant.parse("2026-01-01T12:00:00Z");
+        Clock clock = mock(Clock.class);
+        when(clock.instant()).thenReturn(now);
+        var deliveries = new ArrayList<String>();
+        var recovery = new BankService(bank, records, records, clock, (email, token, lifetime) -> {
+            assertEquals("alice@example.test", email);
+            assertEquals(Duration.ofMinutes(30), lifetime);
+            deliveries.add(token);
+        });
+        var session = recovery.login(Role.CUSTOMER, "alice", PASSWORD.toCharArray());
+        var otherSession = recovery.login(Role.CUSTOMER, "alice", PASSWORD.toCharArray());
+        var staffSession = recovery.login(Role.EMPLOYEE, "staff", PASSWORD.toCharArray());
+        String replacement = TestSecrets.password();
+        String finalPassword = TestSecrets.password();
+        assertThrows(BankException.class, () -> recovery.changePassword(staffSession,
+                PASSWORD.toCharArray(), replacement.toCharArray()));
+        assertThrows(BankException.class, () -> recovery.changePassword(session,
+                replacement.toCharArray(), finalPassword.toCharArray()));
+
+        recovery.requestPasswordReset("missing@example.test");
+        assertTrue(deliveries.isEmpty());
+        recovery.requestPasswordReset("ALICE@example.test");
+        when(clock.instant()).thenReturn(now.plus(Duration.ofMinutes(30)));
+        assertThrows(BankException.class, () -> recovery.resetPassword(deliveries.getFirst(), replacement.toCharArray()));
+
+        recovery.requestPasswordReset("alice@example.test");
+        recovery.updateProfile(session, "Alice", "changed@example.test");
+        assertThrows(BankException.class, () -> recovery.resetPassword(deliveries.getLast(), replacement.toCharArray()));
+        recovery.updateProfile(session, "Alice", "alice@example.test");
+        recovery.requestPasswordReset("alice@example.test");
+        recovery.changePassword(session, PASSWORD.toCharArray(), replacement.toCharArray());
+        assertFalse(recovery.isAuthenticated(session));
+        assertFalse(recovery.isAuthenticated(otherSession));
+        assertTrue(recovery.isAuthenticated(staffSession));
+        assertThrows(BankException.class, () -> recovery.resetPassword(deliveries.getLast(), finalPassword.toCharArray()));
+        var afterChange = recovery.login(Role.CUSTOMER, "alice", replacement.toCharArray());
+
+        recovery.requestPasswordReset("alice@example.test");
+        String superseded = deliveries.getLast();
+        recovery.requestPasswordReset("alice@example.test");
+        assertThrows(BankException.class, () -> recovery.resetPassword(superseded, finalPassword.toCharArray()));
+        String token = deliveries.getLast();
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Callable<Boolean> redeem = () -> {
+                try {
+                    recovery.resetPassword(token, finalPassword.toCharArray());
+                    return true;
+                } catch (BankException e) {
+                    assertEquals("This reset link is invalid or expired. Request a new one.", e.getMessage());
+                    return false;
+                }
+            };
+            var results = executor.invokeAll(List.of(redeem, redeem));
+            assertNotEquals(results.getFirst().get(), results.getLast().get());
+        }
+        assertFalse(recovery.isAuthenticated(afterChange));
+        assertThrows(BankException.class, () -> recovery.login(Role.CUSTOMER, "alice", replacement.toCharArray()));
+        assertTrue(recovery.isAuthenticated(recovery.login(Role.CUSTOMER, "alice", finalPassword.toCharArray())));
+    }
+
+    @Test
     void transferLedgerHasMatchingOperationAndResultingBalances() {
         var result = service.transfer(customer, source, target, new BigDecimal("35.25"));
         assertEquals(new BigDecimal("64.75"), balance(source));

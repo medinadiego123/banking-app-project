@@ -18,6 +18,8 @@ const state = {
   accounts: [],
   transactions: [],
   page: 'overview',
+  tickets: [],
+  ticketThread: null,
   authMode: 'login',
   authRole: 'CUSTOMER',
   destination: 'own',
@@ -228,10 +230,38 @@ function closeModal() {
 }
 // Draw either the sign-in form or the registration form.
 // 5. SIGN-IN, NAVIGATION, AND CHOOSING A PAGE
+const newPasswordField = 'required minlength="12" maxlength="128" autocomplete="new-password"';
+let resetToken = null;
+
+function passwordFields() {
+  return field('newPassword', 'New password', 'password', '12–128 characters', newPasswordField)
+    + field('confirmPassword', 'Confirm new password', 'password', '', newPasswordField);
+}
+
+function renderRecovery() {
+  const reset = state.authMode === 'reset';
+  const title = reset ? 'Set a new password' : 'Forgot your password?';
+  document.title = title + ' — Revature';
+  app.innerHTML = `<main class="auth-form-side recovery"><div class="auth-form">
+    <h1>${title}</h1>
+    ${reset ? '' : '<p class="muted">Enter the email address on your customer account.</p>'}
+    <form data-form="${reset ? 'reset-password' : 'forgot-password'}">
+      ${reset ? passwordFields() : field('email', 'Email address', 'email', '', 'required maxlength="254" autocomplete="email"')}
+      <div class="form-error" role="alert"></div>
+      <button class="btn primary full">${reset ? 'Reset password' : 'Send reset link'}</button>
+    </form>
+    <p class="auth-switch"><button class="link-button" data-action="auth-mode" data-value="login">Back to sign in</button></p>
+  </div></main>`;
+}
+
 function renderAuth() {
+  if (['forgot', 'reset'].includes(state.authMode)) {
+    renderRecovery();
+    return;
+  }
   document.title = 'Revature — Welcome home';
   const register = state.authMode === 'register';
-  app.innerHTML = `<main class="auth"><section class="auth-visual" aria-label="Revature Banking"><div class="auth-orbit"></div>${brand()}<svg class="auth-art" viewBox="0 0 440 290" aria-hidden="true"><defs><linearGradient id="card" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#e1edc7"/><stop offset="1" stop-color="#b5cc9c"/></linearGradient></defs><circle cx="225" cy="147" r="119" fill="none" stroke="#52715a" stroke-dasharray="3 8"/><circle cx="225" cy="147" r="89" fill="none" stroke="#3e604b"/><g transform="translate(95 70) rotate(-12 120 80)"><rect x="0" y="0" width="250" height="155" rx="16" fill="#102f27" stroke="#49634a"/></g><g transform="translate(78 60) rotate(9 140 90)"><rect x="0" y="0" width="270" height="166" rx="16" fill="url(#card)"/><text x="22" y="37" fill="#315b3a" font-family="Arial,sans-serif" font-size="19" font-weight="600">revature</text><path d="M224 26v16m-5-12v8m10-12v16" stroke="#709364" stroke-width="2" fill="none"/><rect x="22" y="66" width="31" height="24" rx="5" fill="#a7bc89"/><path d="M22 74h31m-31 8h31m-16-16v24" stroke="#799566" stroke-width=".8"/><text x="22" y="126" fill="#547348" font-family="Arial,sans-serif" font-size="14" letter-spacing="4">•••• •••• •••• 2048</text><text x="22" y="148" fill="#6f8a5d" font-family="Arial,sans-serif" font-size="8" letter-spacing="2">A CLEARER KIND OF BANKING</text></g><circle cx="345" cy="214" r="27" fill="#e0edca"/><path d="m334 214 7 7 14-16" fill="none" stroke="#507448" stroke-width="2.5"/><circle cx="75" cy="64" r="6" fill="#89a76e"/><circle cx="376" cy="91" r="3" fill="#b9d694"/></svg><div class="auth-copy"><div class="eyebrow">A little more clarity. A lot more possibility.</div><h1>Your money.<br>Your rhythm.<br><em>Your next chapter.</em></h1><p>Make room for what matters. A simpler way to manage your everyday finances, all in one place.</p></div><div class="auth-foot">${icon('shield', true)} Thoughtful banking. Built around you.</div></section><section class="auth-form-side"><div class="auth-topnote">${icon('lock')} Protected sign-in</div><div class="auth-form ${register ? 'register' : ''}"><div class="eyebrow">${register ? 'Your next chapter starts here' : 'A clearer view of your money'}</div><h1>${register ? 'Make yourself at home.' : 'Welcome back.'}</h1><p class="muted">${register ? 'Create your personal banking profile in a few simple steps.' : 'Good to see you again. Sign in to your Revature account.'}</p>${!register ? `<div class="segment" aria-label="Sign-in role"><button data-action="auth-role" data-value="CUSTOMER" class="${state.authRole === 'CUSTOMER' ? 'selected' : ''}">Personal banking</button><button data-action="auth-role" data-value="EMPLOYEE" class="${state.authRole === 'EMPLOYEE' ? 'selected' : ''}">Employee access</button></div>` : ''}<form data-form="${register ? 'register' : 'login'}">${register ? `<div class="register-fields">${field('name', 'Full name', 'text', 'Alex Morgan', 'required maxlength="100" autocomplete="name"')}${field('username', 'Username', 'text', 'alex.morgan', 'required minlength="3" maxlength="50" pattern="[A-Za-z0-9_.\\-]{3,50}" autocomplete="username"')}${field('email', 'Email address', 'email', 'alex@example.com', 'required maxlength="254" autocomplete="email"')}</div>` : field('username', 'Username', 'text', 'Enter your username', 'required autocomplete="username" maxlength="50"')}<div class="field"><label for="password">Password</label><div class="password-wrap"><input id="password" name="password" type="password" placeholder="${register ? 'Create a strong password' : 'Enter your password'}" required ${register ? 'minlength="12"' : ''} maxlength="128" autocomplete="${register ? 'new-password' : 'current-password'}"><button type="button" class="password-toggle" data-action="toggle-password" aria-label="Show password">${icon('eye', true)}</button></div>${register ? '<small>Use 12–128 characters. Longer is stronger.</small>' : ''}</div><div class="form-error" role="alert"></div><button class="btn primary full" type="submit">${register ? 'Create your account' : 'Sign in to your account'} ${icon('arrow', true)}</button></form><p class="auth-switch">${register ? 'Already part of Revature?' : 'New around here?'} <button class="link-button" data-action="auth-mode" data-value="${register ? 'login' : 'register'}">${register ? 'Sign in' : 'Create an account'}</button></p>${state.config.demoEnabled ? `<div class="auth-divider">TAKE A LOOK AROUND</div><div class="demo-actions"><button class="btn secondary" data-action="demo" data-value="CUSTOMER">${icon('user', true)} Customer demo</button><button class="btn secondary" data-action="demo" data-value="EMPLOYEE">${icon('users', true)} Employee demo</button></div><p class="auth-disclaimer">Explore with fictional accounts and funds. Demo activity is shared and persists between visits.</p>` : ''}<div class="auth-footer">© ${new Date().getFullYear()} Revature Banking · A more considered everyday.</div></div></section></main>`;
+  app.innerHTML = `<main class="auth"><section class="auth-visual" aria-label="Revature Banking"><div class="auth-orbit"></div>${brand()}<svg class="auth-art" viewBox="0 0 440 290" aria-hidden="true"><defs><linearGradient id="card" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#e1edc7"/><stop offset="1" stop-color="#b5cc9c"/></linearGradient></defs><circle cx="225" cy="147" r="119" fill="none" stroke="#52715a" stroke-dasharray="3 8"/><circle cx="225" cy="147" r="89" fill="none" stroke="#3e604b"/><g transform="translate(95 70) rotate(-12 120 80)"><rect x="0" y="0" width="250" height="155" rx="16" fill="#102f27" stroke="#49634a"/></g><g transform="translate(78 60) rotate(9 140 90)"><rect x="0" y="0" width="270" height="166" rx="16" fill="url(#card)"/><text x="22" y="37" fill="#315b3a" font-family="Arial,sans-serif" font-size="19" font-weight="600">revature</text><path d="M224 26v16m-5-12v8m10-12v16" stroke="#709364" stroke-width="2" fill="none"/><rect x="22" y="66" width="31" height="24" rx="5" fill="#a7bc89"/><path d="M22 74h31m-31 8h31m-16-16v24" stroke="#799566" stroke-width=".8"/><text x="22" y="126" fill="#547348" font-family="Arial,sans-serif" font-size="14" letter-spacing="4">•••• •••• •••• 2048</text><text x="22" y="148" fill="#6f8a5d" font-family="Arial,sans-serif" font-size="8" letter-spacing="2">A CLEARER KIND OF BANKING</text></g><circle cx="345" cy="214" r="27" fill="#e0edca"/><path d="m334 214 7 7 14-16" fill="none" stroke="#507448" stroke-width="2.5"/><circle cx="75" cy="64" r="6" fill="#89a76e"/><circle cx="376" cy="91" r="3" fill="#b9d694"/></svg><div class="auth-copy"><div class="eyebrow">A little more clarity. A lot more possibility.</div><h1>Your money.<br>Your rhythm.<br><em>Your next chapter.</em></h1><p>Make room for what matters. A simpler way to manage your everyday finances, all in one place.</p></div><div class="auth-foot">${icon('shield', true)} Thoughtful banking. Built around you.</div></section><section class="auth-form-side"><div class="auth-topnote">${icon('lock')} Protected sign-in</div><div class="auth-form ${register ? 'register' : ''}"><div class="eyebrow">${register ? 'Your next chapter starts here' : 'A clearer view of your money'}</div><h1>${register ? 'Make yourself at home.' : 'Welcome back.'}</h1><p class="muted">${register ? 'Create your personal banking profile in a few simple steps.' : 'Good to see you again. Sign in to your Revature account.'}</p>${!register ? `<div class="segment" aria-label="Sign-in role"><button data-action="auth-role" data-value="CUSTOMER" class="${state.authRole === 'CUSTOMER' ? 'selected' : ''}">Personal banking</button><button data-action="auth-role" data-value="EMPLOYEE" class="${state.authRole === 'EMPLOYEE' ? 'selected' : ''}">Employee access</button></div>` : ''}<form data-form="${register ? 'register' : 'login'}">${register ? `<div class="register-fields">${field('name', 'Full name', 'text', 'Alex Morgan', 'required maxlength="100" autocomplete="name"')}${field('username', 'Username', 'text', 'alex.morgan', 'required minlength="3" maxlength="50" pattern="[A-Za-z0-9_.\\-]{3,50}" autocomplete="username"')}${field('email', 'Email address', 'email', 'alex@example.com', 'required maxlength="254" autocomplete="email"')}</div>` : field('username', 'Username', 'text', 'Enter your username', 'required autocomplete="username" maxlength="50"')}<div class="field"><label for="password">Password</label><div class="password-wrap"><input id="password" name="password" type="password" placeholder="${register ? 'Create a strong password' : 'Enter your password'}" required ${register ? 'minlength="12"' : ''} maxlength="128" autocomplete="${register ? 'new-password' : 'current-password'}"><button type="button" class="password-toggle" data-action="toggle-password" aria-label="Show password">${icon('eye', true)}</button></div>${register ? '<small>Use 12–128 characters. Longer is stronger.</small>' : ''}</div><div class="form-error" role="alert"></div><button class="btn primary full" type="submit">${register ? 'Create your account' : 'Sign in to your account'} ${icon('arrow', true)}</button></form>${!register && state.authRole === 'CUSTOMER' && state.config.passwordRecoveryEnabled ? '<p class="auth-switch"><button class="link-button" data-action="auth-mode" data-value="forgot">Forgot password?</button></p>' : ''}<p class="auth-switch">${register ? 'Already part of Revature?' : 'New around here?'} <button class="link-button" data-action="auth-mode" data-value="${register ? 'login' : 'register'}">${register ? 'Sign in' : 'Create an account'}</button></p>${state.config.demoEnabled ? `<div class="auth-divider">TAKE A LOOK AROUND</div><div class="demo-actions"><button class="btn secondary" data-action="demo" data-value="CUSTOMER">${icon('user', true)} Customer demo</button><button class="btn secondary" data-action="demo" data-value="EMPLOYEE">${icon('users', true)} Employee demo</button></div><p class="auth-disclaimer">Explore with fictional accounts and funds. Demo activity is shared and persists between visits.</p>` : ''}<div class="auth-footer">© ${new Date().getFullYear()} Revature Banking · A more considered everyday.</div></div></section></main>`;
 }
 // Each menu entry holds [page identifier, icon name, visible text].
 const customerNav = [
@@ -240,12 +270,14 @@ const customerNav = [
   ['transfer', 'transfer', 'Transfer money'],
   ['activity', 'activity', 'Transactions'],
   ['profile', 'user', 'My profile'],
+  ['tickets', 'note', 'Help tickets'],
 ];
 const employeeNav = [
   ['directory', 'users', 'Customer directory'],
   ['review', 'wallet', 'Account review'],
   ['flags', 'flag', 'Open reviews'],
   ['notes', 'note', 'Search notes'],
+  ['tickets', 'note', 'Help tickets'],
 ];
 // Draw the shared layout: sidebar, header, and space for the selected page.
 function shell() {
@@ -288,7 +320,10 @@ async function navigate(page) {
   state.pageNumber = 0;
   shell();
   try {
-    if (!isEmployee()) await loadCustomer();
+    if (state.page === 'tickets') {
+      state.ticketThread = null;
+      state.tickets = await api('/tickets');
+    } else if (!isEmployee()) await loadCustomer();
     else if (state.page === 'flags') await loadFlags();
     else if (state.page === 'notes') {
       state.noteFilters = {};
@@ -316,6 +351,9 @@ function renderPage() {
       break;
     case 'activity':
       html = activityPage();
+      break;
+    case 'tickets':
+      html = ticketsPage();
       break;
     case 'profile':
       html = profilePage();
@@ -514,6 +552,59 @@ function activityPage() {
   );
 }
 // Show the customer's details and the name/email update form.
+function ticketMessageField(label) {
+  return `<div class="field"><label for="ticket-message">${label}</label>
+    <textarea id="ticket-message" name="message" rows="4" maxlength="4000" required></textarea></div>`;
+}
+
+function ticketsPage() {
+  const employee = isEmployee();
+  if (state.ticketThread) {
+    const { ticket, message, replies } = state.ticketThread;
+    const open = ticket.status === 'OPEN';
+    return pageHeading(ticket.subject, `Ticket #${ticket.id} · ${label(ticket.status)}`,
+      '<button class="btn secondary" data-action="ticket-list">All tickets</button>') +
+      `<section class="panel ticket-thread">
+        <article><h2>${employee ? `Customer #${esc(ticket.customerId)}` : 'Your message'}</h2>
+          <small class="muted">${stamp(ticket.createdAt)}</small><p>${esc(message)}</p></article>
+        ${replies.map(reply => `<article><h3>${employee ? `Employee #${esc(reply.employeeId)}` : 'Support reply'}</h3>
+          <small class="muted">${stamp(reply.createdAt)}</small><p>${esc(reply.message)}</p></article>`).join('')}
+        ${employee && open ? `<form data-form="ticket-reply">
+          ${ticketMessageField('Reply')}<div class="form-error" role="alert"></div>
+          <button class="btn primary">Send reply</button></form>` : ''}
+        ${employee ? `<button class="btn secondary" data-action="ticket-status"
+          data-value="${open ? 'CLOSED' : 'OPEN'}">${open ? 'Close ticket' : 'Reopen ticket'}</button>` : ''}
+      </section>`;
+  }
+
+  return pageHeading('Help tickets', employee ? 'Review and reply to customer tickets.' : 'Ask for help and read replies.') +
+    `<section class="panel ticket-thread">
+      ${state.tickets.length ? state.tickets.map(ticket => `<div class="between">
+        <div><h3>${esc(ticket.subject)}</h3>
+          <small class="muted">#${esc(ticket.id)} · ${label(ticket.status)} · ${stamp(ticket.createdAt)}
+            ${employee ? ` · Customer #${esc(ticket.customerId)}` : ''}</small></div>
+        <button class="btn secondary" data-action="view-ticket" data-id="${esc(ticket.id)}">View ticket</button>
+      </div>`).join('') : '<p class="muted">No help tickets yet.</p>'}
+    </section>` +
+    (employee ? '' : `<section class="panel">
+      <div class="panel-header"><h2>Create a help ticket</h2></div>
+      <form class="profile-form" data-form="create-ticket">
+        ${field('subject', 'Subject', 'text', '', 'required maxlength="120"')}
+        ${ticketMessageField('Message')}
+        <div class="form-error" role="alert"></div>
+        <div class="form-actions"><button class="btn primary">Submit ticket</button></div>
+      </form>
+    </section>`);
+}
+
+async function openTicket(ticketId) {
+  const id = navigationId;
+  const thread = await api('/ticket?' + query({ ticketId }));
+  if (!state.session || id !== navigationId) return;
+  state.ticketThread = thread;
+  renderPage();
+}
+
 function profilePage() {
   const user = state.session.user;
   return (
@@ -523,7 +614,16 @@ function profilePage() {
       '',
       'MY PROFILE',
     ) +
-    `<div class="profile-layout"><section class="panel profile-card"><span class="avatar">${esc(initials(user.name))}</span><h2>${esc(user.name)}</h2><p class="muted">@${esc(user.username)}</p><span class="badge">Personal banking</span><div class="divider"></div><p class="muted">Customer ID · ${esc(user.id)}</p></section><section class="panel"><div class="panel-header"><div><h2>Personal information</h2><p>Your profile. Always up to date.</p></div>${icon('user', true)}</div><form class="profile-form" data-form="profile">${field('name', 'Full name', 'text', '', `required maxlength="100" autocomplete="name" value="${esc(user.name)}"`)}${field('email', 'Email address', 'email', '', `required maxlength="254" autocomplete="email" value="${esc(user.email)}"`)}<div class="notice info">${icon('lock')}<span>Your username is fixed to protect your sign-in identity. Updating your name or email won’t change your accounts.</span></div><div class="form-error" role="alert"></div><div class="form-actions"><button class="btn primary">Save changes ${icon('check', true)}</button></div></form></section></div>`
+    `<div class="profile-layout"><section class="panel profile-card"><span class="avatar">${esc(initials(user.name))}</span><h2>${esc(user.name)}</h2><p class="muted">@${esc(user.username)}</p><span class="badge">Personal banking</span><div class="divider"></div><p class="muted">Customer ID · ${esc(user.id)}</p></section><section class="panel"><div class="panel-header"><div><h2>Personal information</h2><p>Your profile. Always up to date.</p></div>${icon('user', true)}</div><form class="profile-form" data-form="profile">${field('name', 'Full name', 'text', '', `required maxlength="100" autocomplete="name" value="${esc(user.name)}"`)}${field('email', 'Email address', 'email', '', `required maxlength="254" autocomplete="email" value="${esc(user.email)}"`)}<div class="notice info">${icon('lock')}<span>Your username is fixed to protect your sign-in identity. Updating your name or email won’t change your accounts.</span></div><div class="form-error" role="alert"></div><div class="form-actions"><button class="btn primary">Save changes ${icon('check', true)}</button></div></form></section></div>` +
+    (user.username.startsWith('demo.') ? '' : `<section class="panel">
+      <div class="panel-header"><h2>Change password</h2></div>
+      <form class="profile-form" data-form="change-password">
+        ${field('currentPassword', 'Current password', 'password', '', 'required maxlength="128" autocomplete="current-password"')}
+        ${passwordFields()}
+        <div class="form-error" role="alert"></div>
+        <div class="form-actions"><button class="btn primary">Change password</button></div>
+      </form>
+    </section>`)
   );
 }
 // 7. EMPLOYEE SCREENS
@@ -817,7 +917,21 @@ async function clickAction(button) {
     value = button.dataset.value,
     id = button.dataset.id;
   switch (action) {
+    case 'view-ticket':
+      await openTicket(id);
+      break;
+    case 'ticket-list':
+      await navigate('tickets');
+      break;
+    case 'ticket-status': {
+      const ticketId = state.ticketThread.ticket.id;
+      const navigation = navigationId;
+      await api('/ticket-status', { ticketId, status: value });
+      if (navigation === navigationId) await openTicket(ticketId);
+      break;
+    }
     case 'auth-mode':
+      resetToken = null;
       state.authMode = value;
       renderAuth();
       break;
@@ -1041,6 +1155,40 @@ async function submitForm(form, intent) {
   form.dataset.requestKey ||= requestId();
   const key = form.dataset.requestKey;
   switch (kind) {
+    case 'forgot-password':
+      await api('/forgot-password', values);
+      form.reset();
+      toast('If the email matches a customer account, a reset link will be sent.');
+      break;
+    case 'reset-password':
+    case 'change-password': {
+      if (values.newPassword !== values.confirmPassword) throw new Error('New passwords must match.');
+      const { newPassword, currentPassword } = values;
+      if (kind === 'reset-password') await api('/reset-password', { token: resetToken, newPassword });
+      else await api('/change-password', { currentPassword, newPassword }, key);
+      resetToken = null;
+      state.session = null;
+      state.authMode = 'login';
+      state.authRole = 'CUSTOMER';
+      history.replaceState(null, '', location.pathname);
+      renderAuth();
+      toast('Password updated. Sign in with your new password.');
+      break;
+    }
+    case 'create-ticket': {
+      const navigation = navigationId;
+      const ticket = await api('/tickets', values, key);
+      if (navigation === navigationId) await openTicket(ticket.id);
+      break;
+    }
+    case 'ticket-reply': {
+      const ticketId = state.ticketThread.ticket.id;
+      const navigation = navigationId;
+      await api('/ticket-reply', { ticketId, ...values }, key);
+      if (navigation === navigationId && state.ticketThread?.ticket.id === ticketId)
+        await openTicket(ticketId);
+      break;
+    }
     case 'login':
       state.session = await api('/login', { ...values, role: state.authRole });
       form.reset();
@@ -1318,12 +1466,32 @@ modal.addEventListener('click', (event) => {
       closeModal();
   }
 });
-// A URL fragment such as #accounts selects the matching page without reloading the document.
-window.addEventListener('hashchange', () => navigate(location.hash.slice(1)));
-// On startup, ask the backend whether this browser already has a signed-in session.
+function readResetLink() {
+  const prefix = '#reset-password=';
+  if (!location.hash.startsWith(prefix)) return false;
+  resetToken = location.hash.slice(prefix.length);
+  history.replaceState(null, '', location.pathname);
+  state.authMode = 'reset';
+  return true;
+}
+
+window.addEventListener('hashchange', () => {
+  if (readResetLink()) {
+    navigationId++;
+    state.session = null;
+    closeModal();
+    renderAuth();
+  } else navigate(location.hash.slice(1));
+});
+
 async function boot() {
+  readResetLink();
   try {
     state.config = await api('/config');
+    if (resetToken !== null) {
+      renderAuth();
+      return;
+    }
     try {
       state.session = await api('/session');
     } catch (e) {

@@ -194,3 +194,94 @@ test('employee tag suggestions, normalization, cross-account any/all searches, a
   assert.equal(await page.evaluate(async () => (await fetch('/api/tags')).status), 403);
   await context.close();
 });
+
+test('a customer ticket receives an employee reply and can be closed and reopened', async () => {
+  const customer = await pageFor();
+  const staff = await pageFor();
+  const subject = `Browser question ${suffix}`;
+  try {
+    await login(customer.page);
+    await navigate(customer.page, 'Help tickets', 'Help tickets');
+    await customer.page.getByLabel('Subject', { exact: true }).fill(subject);
+    await customer.page.getByLabel('Message', { exact: true }).fill('Where can I find my history?');
+    await customer.page.getByRole('button', { name: 'Submit ticket' }).click();
+    await customer.page.getByRole('heading', { name: subject }).waitFor();
+    await customer.page.getByText(/Ticket #\d+ · Open/).waitFor();
+
+    await demo(staff.page, 'EMPLOYEE');
+    await navigate(staff.page, 'Help tickets', 'Help tickets');
+    const row = staff.page.locator('.ticket-thread > .between').filter({ hasText: subject });
+    await row.getByRole('button', { name: 'View ticket' }).click();
+    await staff.page.getByLabel('Reply', { exact: true }).fill('Select Transactions in the menu.');
+    await staff.page.getByRole('button', { name: 'Send reply' }).click();
+    await staff.page.getByText('Select Transactions in the menu.').waitFor();
+    await staff.page.getByRole('button', { name: 'Close ticket' }).click();
+    await staff.page.getByRole('button', { name: 'Reopen ticket' }).waitFor();
+
+    await customer.page.getByRole('button', { name: 'All tickets' }).click();
+    await customer.page.getByRole('button', { name: 'View ticket' }).click();
+    await customer.page.getByText(/Ticket #\d+ · Closed/).waitFor();
+    await customer.page.getByText('Select Transactions in the menu.').waitFor();
+
+    await staff.page.getByRole('button', { name: 'Reopen ticket' }).click();
+    await staff.page.getByText(/Ticket #\d+ · Open/).waitFor();
+  } finally {
+    await customer.context.close();
+    await staff.context.close();
+  }
+});
+
+test('customer changes a password and uses a Mailpit reset link once', {
+  skip: !process.env.BANK_TEST_MAILPIT_URL && 'Set BANK_TEST_MAILPIT_URL to enable the local inbox test.',
+}, async () => {
+  const { page, context } = await pageFor();
+  const inbox = await request.newContext({ baseURL: process.env.BANK_TEST_MAILPIT_URL });
+  const email = `${recipientName}@example.test`;
+  const changed = crypto.randomBytes(20).toString('base64url');
+  const reset = crypto.randomBytes(20).toString('base64url');
+  try {
+    await login(page, recipientName);
+    await navigate(page, 'My profile', 'The details that make you, you.');
+    await page.getByLabel('Current password', { exact: true }).fill(password);
+    await page.getByLabel('New password', { exact: true }).fill(changed);
+    await page.getByLabel('Confirm new password', { exact: true }).fill(changed);
+    await page.getByRole('button', { name: 'Change password', exact: true }).click();
+    await page.getByRole('heading', { name: 'Welcome back.' }).waitFor();
+    assert.equal((await page.request.get(baseURL + '/api/session')).status(), 401);
+
+    await page.getByRole('button', { name: 'Forgot password?' }).click();
+    await page.getByLabel('Email address', { exact: true }).fill(email);
+    await page.getByRole('button', { name: 'Send reset link' }).click();
+    await page.getByText('If the email matches a customer account, a reset link will be sent.').waitFor();
+    let message;
+    for (let attempt = 0; attempt < 30 && !message; attempt++) {
+      const results = await inbox.get('/api/v1/search', { params: { query: 'to:' + email } });
+      assert.equal(results.status(), 200);
+      message = (await results.json()).messages[0];
+      if (!message) await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(message, 'A reset email arrived in Mailpit.');
+    const response = await inbox.get('/api/v1/message/' + message.ID);
+    assert.equal(response.status(), 200);
+    const link = (await response.json()).Text.match(/https?:\/\/\S+#reset-password=[\w-]{43}/)?.[0];
+    assert.ok(link, 'The reset email contains the browser link.');
+
+    await page.goto(link);
+    await page.getByRole('heading', { name: 'Set a new password' }).waitFor();
+    await page.getByLabel('New password', { exact: true }).fill(reset);
+    await page.getByLabel('Confirm new password', { exact: true }).fill(reset);
+    await page.getByRole('button', { name: 'Reset password', exact: true }).click();
+    await page.getByRole('heading', { name: 'Welcome back.' }).waitFor();
+    const replay = await page.request.post(baseURL + '/api/reset-password', {
+      data: { token: new URL(link).hash.split('=')[1], newPassword: changed },
+    });
+    assert.equal(replay.status(), 400);
+    await page.getByLabel('Username', { exact: true }).fill(recipientName);
+    await page.getByLabel('Password', { exact: true }).fill(reset);
+    await page.getByRole('button', { name: 'Sign in to your account' }).click();
+    await page.getByRole('heading', { name: /Good (morning|afternoon|evening)/ }).waitFor();
+  } finally {
+    await inbox.dispose();
+    await context.close();
+  }
+});

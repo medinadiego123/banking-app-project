@@ -24,12 +24,18 @@ public final class BankConsole {
         try {
             while (true) {
                 System.out.println(
-                        "\n1 Register customer | 2 Customer login | 3 Employee login | 0 Exit");
+                        "\n1 Register customer | 2 Customer login | 3 Employee login"
+                                + (bank.passwordRecoveryEnabled() ? " | 4 Forgot customer password" : "")
+                                + " | 0 Exit");
                 try {
                     switch (in.line("Choose")) {
                         case "1" -> register();
                         case "2" -> login(Role.CUSTOMER);
                         case "3" -> login(Role.EMPLOYEE);
+                        case "4" -> {
+                            bank.requestPasswordReset(in.line("Customer email"));
+                            System.out.println("If the email matches a customer account, a reset link will be sent. Open it in the web app.");
+                        }
                         case "0" -> {
                             return;
                         }
@@ -62,8 +68,9 @@ public final class BankConsole {
                                 ? "\n"
                                         + "1 Profile | 2 Update profile | 3 Open account | 4 My"
                                         + " accounts | 5 Balance | 6 Close account\n"
-                                        + "7 Deposit | 8 Withdraw | 9 Transfer | 10 History | 0"
-                                        + " Logout"
+                                        + "7 Deposit | 8 Withdraw | 9 Transfer | 10 History\n"
+                                        + "11 Create help ticket | 12 My tickets | 13 View ticket"
+                                        + " | 14 Change password | 0 Logout"
                                 : "\n"
                                         + "1 Search customers | 2 Customer accounts | 3 Account"
                                         + " balance | 4 History | 5 Wire transfer\n"
@@ -71,12 +78,15 @@ public final class BankConsole {
                                         + " Open suspicious flags\n"
                                         + "11 Resolve flag | 12 Activity logs\n"
                                         + "13 My drafts | 14 Create draft | 15 Edit draft | 16"
-                                        + " Publish draft | 17 Delete draft | 0 Logout");
+                                        + " Publish draft | 17 Delete draft\n"
+                                        + "18 Help tickets | 19 View ticket | 20 Reply to ticket"
+                                        + " | 21 Set ticket status | 0 Logout");
                 String option = in.line("Choose");
                 if (option.equals("0")) return;
                 try {
                     if (role == Role.CUSTOMER) customer(s, option);
                     else employee(s, option);
+                    if (!bank.isAuthenticated(s)) return;
                 } catch (BankException | IllegalArgumentException | DateTimeException e) {
                     error(e);
                 }
@@ -108,6 +118,18 @@ public final class BankConsole {
                                     in.id("Destination account ID"),
                                     money()));
             case "10" -> history(s);
+            case "11" -> show(bank.createTicket(s, in.line("Subject"), in.line("Message")));
+            case "12" -> show(bank.tickets(s));
+            case "13" -> show(bank.ticket(s, in.id("Ticket ID")));
+            case "14" -> {
+                char[] current = in.password("Current password");
+                try {
+                    bank.changePassword(s, current, in.password("New password (12–128 characters)"));
+                    System.out.println("Password changed. Sign in again.");
+                } finally {
+                    Arrays.fill(current, '\0');
+                }
+            }
             default -> System.out.println("Choose one of the listed options.");
         }
     }
@@ -183,6 +205,11 @@ public final class BankConsole {
                                     s,
                                     UUID.fromString(in.line("Draft UUID")),
                                     in.id("Current draft revision")));
+            case "18" -> show(bank.tickets(s));
+            case "19" -> show(bank.ticket(s, in.id("Ticket ID")));
+            case "20" -> show(bank.replyToTicket(s, in.id("Ticket ID"), in.line("Reply")));
+            case "21" -> show(bank.setTicketStatus(s, in.id("Ticket ID"),
+                    in.choice("Status OPEN / CLOSED", TicketStatus.class)));
             case "17" -> {
                 UUID draft = UUID.fromString(in.line("Draft UUID"));
                 long revision = in.id("Current draft revision");

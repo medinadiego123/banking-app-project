@@ -5,6 +5,7 @@ import com.revature.bank.service.BankException;
 
 import java.math.BigDecimal;
 import java.sql.*;
+import java.time.Instant;
 import java.util.*;
 
 /** Prepared-statement DAO. Every write unit owns its connection and transaction. */
@@ -170,7 +171,7 @@ public final class JdbcBankingDao implements BankingDao {
                 c ->
                         one(
                                 c,
-                                "UPDATE customers SET password_hash=? WHERE id=? RETURNING id",
+                                "UPDATE customers SET password_hash=?, reset_digest=NULL, reset_expires_at=NULL WHERE id=? RETURNING id",
                                 r -> r.getLong(1),
                                 hash,
                                 id));
@@ -293,11 +294,108 @@ public final class JdbcBankingDao implements BankingDao {
                 c ->
                         one(
                                 c,
-                                "UPDATE customers SET name=?,email=? WHERE id=? RETURNING *",
+                                """
+                                UPDATE customers SET name=?, email=?,
+                                    reset_digest=CASE WHEN email=? THEN reset_digest END,
+                                    reset_expires_at=CASE WHEN email=? THEN reset_expires_at END
+                                WHERE id=? RETURNING *
+                                """,
                                 JdbcBankingDao::customerRow,
                                 name,
                                 email,
+                                email,
+                                email,
                                 id));
+    }
+
+    @Override
+    public boolean changeCustomerPassword(long id, String currentHash, String newHash) {
+        return write(c -> !query(c, """
+                UPDATE customers SET password_hash=?, reset_digest=NULL, reset_expires_at=NULL
+                WHERE id=? AND password_hash=? AND username NOT LIKE 'demo.%' RETURNING id
+                """, r -> r.getLong(1), newHash, id, currentHash).isEmpty());
+    }
+
+    @Override
+    public boolean issuePasswordReset(String email, String digest, Instant expiresAt) {
+        return write(c -> !query(c, """
+                UPDATE customers SET reset_digest=?, reset_expires_at=?
+                WHERE email=? AND username NOT LIKE 'demo.%' RETURNING id
+                """, r -> r.getLong(1), digest, Timestamp.from(expiresAt), email).isEmpty());
+    }
+
+    @Override
+    public boolean passwordResetValid(String digest, Instant now) {
+        return read(c -> !query(c, """
+                SELECT id FROM customers WHERE reset_digest=? AND reset_expires_at>?
+                """, r -> r.getLong(1), digest, Timestamp.from(now)).isEmpty());
+    }
+
+    @Override
+    public Optional<Long> redeemPasswordReset(String digest, Instant now, String newHash) {
+        return write(c -> query(c, """
+                UPDATE customers SET password_hash=?, reset_digest=NULL, reset_expires_at=NULL
+                WHERE reset_digest=? AND reset_expires_at>? RETURNING id
+                """, r -> r.getLong(1), newHash, digest, Timestamp.from(now)).stream().findFirst());
+    }
+
+    private static HelpTicket ticketRow(ResultSet r) throws SQLException {
+        return new HelpTicket(r.getLong("id"), r.getLong("customer_id"), r.getString("subject"),
+                TicketStatus.valueOf(r.getString("status")), r.getTimestamp("created_at").toInstant());
+    }
+
+    private static TicketReply replyRow(ResultSet r) throws SQLException {
+        return new TicketReply(r.getLong("employee_id"), r.getString("message"),
+                r.getTimestamp("created_at").toInstant());
+    }
+
+    @Override
+    public HelpTicket createTicket(long customerId, String subject, String message) {
+        return write(c -> one(c, """
+                INSERT INTO help_tickets(customer_id, subject, message) VALUES (?, ?, ?) RETURNING *
+                """, JdbcBankingDao::ticketRow, customerId, subject, message));
+    }
+
+    @Override
+    public List<HelpTicket> tickets(Long customerId) {
+        return read(c -> customerId == null
+                ? query(c, "SELECT * FROM help_tickets ORDER BY id DESC", JdbcBankingDao::ticketRow)
+                : query(c, "SELECT * FROM help_tickets WHERE customer_id=? ORDER BY id DESC",
+                        JdbcBankingDao::ticketRow, customerId));
+    }
+
+    @Override
+    public TicketThread ticket(long ticketId, Long customerId) {
+        return read(c -> {
+            String sql = "SELECT * FROM help_tickets WHERE id=?";
+            Row<TicketThread> row = r -> new TicketThread(ticketRow(r), r.getString("message"), List.of());
+            TicketThread ticket = customerId == null
+                    ? one(c, sql, row, ticketId)
+                    : one(c, sql + " AND customer_id=?", row, ticketId, customerId);
+            var replies = query(c, "SELECT * FROM help_ticket_replies WHERE ticket_id=? ORDER BY id",
+                    JdbcBankingDao::replyRow, ticketId);
+            return new TicketThread(ticket.ticket(), ticket.message(), replies);
+        });
+    }
+
+    @Override
+    public TicketReply replyToTicket(long ticketId, long employeeId, String message) {
+        return write(c -> {
+            var ticket = one(c, "SELECT * FROM help_tickets WHERE id=? FOR UPDATE",
+                    JdbcBankingDao::ticketRow, ticketId);
+            if (ticket.status() == TicketStatus.CLOSED)
+                throw new BankException("Reopen this ticket before replying.");
+            return one(c, """
+                    INSERT INTO help_ticket_replies(ticket_id, employee_id, message)
+                    VALUES (?, ?, ?) RETURNING *
+                    """, JdbcBankingDao::replyRow, ticketId, employeeId, message);
+        });
+    }
+
+    @Override
+    public HelpTicket setTicketStatus(long ticketId, TicketStatus status) {
+        return write(c -> one(c, "UPDATE help_tickets SET status=? WHERE id=? RETURNING *",
+                JdbcBankingDao::ticketRow, status.name(), ticketId));
     }
 
     @Override

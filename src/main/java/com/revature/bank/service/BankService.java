@@ -6,6 +6,8 @@ import com.revature.bank.dao.*;
 import com.revature.bank.model.Models.*;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.*;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -16,6 +18,10 @@ public final class BankService {
     private final NoteDao notes;
     private final ActivityDao logs;
     private final Clock clock;
+    private final ResetMailer resetMailer;
+    private final Object credentialChanges = new Object();
+    private static final SecureRandom RESET_RANDOM = new SecureRandom();
+    private static final Duration RESET_LIFETIME = Duration.ofMinutes(30);
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
     // Timing fallback for an unknown username. This hash never grants access to an account.
     private final String dummyHash = Passwords.hash("dummy-authentication-only".toCharArray());
@@ -25,6 +31,12 @@ public final class BankService {
     }
 
     public BankService(BankingDao bank, NoteDao notes, ActivityDao logs, Clock clock) {
+        this(bank, notes, logs, clock, null);
+    }
+
+    public BankService(BankingDao bank, NoteDao notes, ActivityDao logs, Clock clock,
+                       ResetMailer resetMailer) {
+        this.resetMailer = resetMailer;
         this.bank = Objects.requireNonNull(bank);
         this.notes = Objects.requireNonNull(notes);
         this.logs = Objects.requireNonNull(logs);
@@ -80,8 +92,12 @@ public final class BankService {
             if (credential.isEmpty() || !verified)
                 throw new BankException("Invalid username or password.");
             Session session = new Session(credential.get().id(), role);
-            sessions.add(session);
-            return session;
+            synchronized (credentialChanges) {
+                if (role == Role.CUSTOMER && !credential.equals(bank.customerCredential(login)))
+                    throw new BankException("Invalid username or password.");
+                sessions.add(session);
+                return session;
+            }
         } finally {
             if (password != null) Arrays.fill(password, '\0');
         }
@@ -91,8 +107,110 @@ public final class BankService {
         sessions.remove(session);
     }
 
+    public boolean isAuthenticated(Session s) {
+        return s != null && sessions.contains(s);
+    }
+
     private void authenticated(Session s) {
-        if (s == null || !sessions.contains(s)) throw new BankException("Please log in again.");
+        if (!isAuthenticated(s)) throw new BankException("Please log in again.");
+    }
+
+    private void revokeCustomerSessions(long customerId) {
+        sessions.removeIf(s -> s.role == Role.CUSTOMER && s.userId == customerId);
+    }
+
+    public void changePassword(Session s, char[] current, char[] replacement) {
+        try {
+            role(s, Role.CUSTOMER);
+            Customer customer = findCustomer(s.userId);
+            if (customer.username().startsWith("demo."))
+                throw new BankException("Managed demo passwords cannot be changed.");
+            String hash = bank.customerCredential(customer.username()).orElseThrow(
+                    () -> new BankException("Customer not found.")).hash();
+            if (!Passwords.verify(current, hash))
+                throw new BankException("Current password is incorrect.");
+            String newHash = Passwords.hash(replacement);
+            synchronized (credentialChanges) {
+                authenticated(s);
+                if (!bank.changeCustomerPassword(s.userId, hash, newHash))
+                    throw new ConflictException("Your password changed. Sign in and try again.");
+                revokeCustomerSessions(s.userId);
+            }
+        } finally {
+            if (current != null) Arrays.fill(current, '\0');
+            if (replacement != null) Arrays.fill(replacement, '\0');
+        }
+    }
+
+    public boolean passwordRecoveryEnabled() {
+        return resetMailer != null;
+    }
+
+    public void requestPasswordReset(String address) {
+        requirePasswordRecovery();
+        String recipient = email(address);
+        byte[] bytes = new byte[32];
+        RESET_RANDOM.nextBytes(bytes);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        if (bank.issuePasswordReset(recipient, resetDigest(token), clock.instant().plus(RESET_LIFETIME)))
+            resetMailer.send(recipient, token, RESET_LIFETIME);
+    }
+
+    public void resetPassword(String token, char[] replacement) {
+        try {
+            requirePasswordRecovery();
+            var invalid = new BankException("This reset link is invalid or expired. Request a new one.");
+            if (token == null || !token.matches("[A-Za-z0-9_-]{43}")) throw invalid;
+            String digest = resetDigest(token);
+            if (!bank.passwordResetValid(digest, clock.instant())) throw invalid;
+            String hash = Passwords.hash(replacement);
+            synchronized (credentialChanges) {
+                long customerId = bank.redeemPasswordReset(digest, clock.instant(), hash)
+                        .orElseThrow(() -> invalid);
+                revokeCustomerSessions(customerId);
+            }
+        } finally {
+            if (replacement != null) Arrays.fill(replacement, '\0');
+        }
+    }
+
+    private void requirePasswordRecovery() {
+        if (!passwordRecoveryEnabled()) throw new BankException("Password recovery is unavailable.");
+    }
+
+    private static String resetDigest(String token) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(StandardCharsets.US_ASCII));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public HelpTicket createTicket(Session s, String subject, String message) {
+        role(s, Role.CUSTOMER);
+        return bank.createTicket(s.userId, text(subject, "Subject", 120), note(message, "Message"));
+    }
+
+    public List<HelpTicket> tickets(Session s) {
+        authenticated(s);
+        return bank.tickets(s.role == Role.CUSTOMER ? s.userId : null);
+    }
+
+    public TicketThread ticket(Session s, long ticketId) {
+        authenticated(s);
+        return bank.ticket(id(ticketId), s.role == Role.CUSTOMER ? s.userId : null);
+    }
+
+    public TicketReply replyToTicket(Session s, long ticketId, String message) {
+        role(s, Role.EMPLOYEE);
+        return bank.replyToTicket(id(ticketId), s.userId, note(message, "Reply"));
+    }
+
+    public HelpTicket setTicketStatus(Session s, long ticketId, TicketStatus status) {
+        role(s, Role.EMPLOYEE);
+        return bank.setTicketStatus(id(ticketId), required(status, "Ticket status"));
     }
 
     // Check permissions here so both the browser and console follow the same rules.

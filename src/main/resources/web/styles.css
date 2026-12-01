@@ -2172,3 +2172,28 @@ dialog::backdrop {
 .form-actions {
   flex-wrap: wrap;
 }
+
+.recovery {
+  min-height: 100vh;
+}
+
+.ticket-thread {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  padding: 1.25rem;
+}
+
+.ticket-thread article + article {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+
+.ticket-thread article p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ticket-thread > button {
+  justify-self: start;
+}
