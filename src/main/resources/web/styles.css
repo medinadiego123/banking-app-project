@@ -845,12 +845,6 @@ tbody tr:hover {
   height: 125px;
   margin: 12px 0 5px;
 }
-.chart-empty {
-  display: grid;
-  place-items: center;
-  font-size: 12px;
-  text-align: center;
-}
 .chart-labels {
   display: flex;
   justify-content: space-between;

@@ -422,7 +422,7 @@ function chartPanel() {
   const graph =
     points.length > 1
       ? `<svg class="chart" viewBox="0 0 255 125" role="img" aria-label="${esc(label(account.type))} balance after its last ${history.length} transactions"><defs><linearGradient id="area" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#a8c991" stop-opacity=".25"/><stop offset="1" stop-color="#a8c991" stop-opacity="0"/></linearGradient></defs><path d="M15 103H240M15 63H240M15 23H240" stroke="#eef2e8" fill="none" stroke-dasharray="3 5"/><polygon points="15,110 ${points.join(' ')} 240,110" fill="url(#area)"/><polyline points="${points.join(' ')}" fill="none" stroke="#89aa71" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${points.at(-1).split(',')[0]}" cy="${points.at(-1).split(',')[1]}" r="4" fill="#799e61" stroke="#fff" stroke-width="2"/></svg>`
-      : `<p class="chart chart-empty muted">Activity appears after your first transactions.</p>`;
+      : `<div class="chart loading"><span>Activity appears after your first transactions.</span></div>`;
   return `<section class="panel"><div class="panel-header"><h2>Balance activity</h2>${icon('activity', true)}</div><div class="panel-body"><div class="chart-value mono">${money(account.balance)}</div><div class="chart-caption">${label(account.type)} •• ${short(account.id)} · Last ${history.length} transactions</div>${graph}<div class="chart-labels"><span>${history.length ? stamp(history[0].createdAt) : 'No transactions yet'}</span><span>Latest balance</span></div></div></section>`;
 }
 // Build the three money shortcuts. data-action/value connect each button to clickAction.

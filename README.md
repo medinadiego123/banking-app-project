@@ -1,203 +1,86 @@
 # Revature Banking
 
-A Java 21/Maven banking application with customer and employee roles. The console and web interface share the same backend.
-
-PostgreSQL stores customers, employees, accounts, and transactions. MongoDB stores employee notes and activity logs. All money is fictional and uses USD.
+A Java 21/Maven banking project with customer and employee roles. The required console and the additional web frontend use the same backend. PostgreSQL 17 stores banking records through JDBC; MongoDB stores employee notes and activity logs through the Java driver. All money is fictional and uses USD.
 
 ## Features
 
-**Customers can:**
-- Register, sign in, and update their profile.
-- Open checking or savings accounts.
-- Deposit, withdraw, and transfer money.
-- View and filter transaction history.
-- Close active accounts with a zero balance.
-- Open help tickets, read replies, and change or reset their password.
+- **Customers:** register/login, update a profile, open checking/savings accounts, deposit, withdraw, transfer, filter transactions, close active zero-balance accounts, create help tickets, read replies, and change or reset a password.
+- **Employees:** look up customers/accounts, make wires with a required explanation, freeze/unfreeze accounts, create tagged notes, manage private drafts, resolve suspicious flags, view/filter activity logs, and reply to, close, or reopen help tickets.
 
-**Employees can:**
-- Search customers and review accounts.
-- Make wire transfers with a required explanation.
-- Freeze and unfreeze accounts.
-- Create tagged notes and manage private drafts.
-- Review suspicious activity and resolve flags.
-- View and filter employee activity logs.
-- Reply to, close, and reopen help tickets.
+## Start the app
 
-## Start the web app
+Start Docker Desktop, then run this from the project folder:
 
-Install **Git and Docker Desktop**. Keep Docker Desktop running, then run:
-
-```bash
-git clone https://github.com/medinadiego123/banking-app-project.git
-cd banking-app-project
+```sh
 docker compose --profile web up --build -d
 ```
 
-Open **http://localhost:8080**.
+Open **http://localhost:8080**. Use the customer/employee demo buttons without an app password, or register your own customer. Docker builds Java and starts both databases. Each computer has its own data.
 
-The first build may take a few minutes. Docker builds the Java application and starts both databases, so separate Java and Maven installations are not needed.
-
-Use the customer and employee demo buttons to try the app without entering an app password. You can also register your own customer account. Each computer has its own local data.
-
-### Stop, restart, and update
-
-Run these from the project folder:
-
-```bash
-docker compose --profile web stop
+```sh
+docker compose --profile web stop          # Stop; keep data
+docker compose --profile web up -d         # Resume
+docker compose --profile web up --build -d # Rebuild after code updates
 ```
 
-Start again:
+Compose defaults to demo mode and PostgreSQL host port **5433**. Copy `.env.example` to `.env` to change ports or set `BANK_WEB_MODE=--web` to disable demo login. Existing demo records remain. Terminal environment variables override `.env`.
 
-```bash
-docker compose --profile web up -d
-```
-
-Download code updates and rebuild:
-
-```bash
-git pull --ff-only
-docker compose --profile web up --build -d
-```
-
-Compose defaults to demo mode and PostgreSQL host port **5433**. Copy `.env.example` to `.env` to change the settings. Set `BANK_WEB_MODE=--web` to disable demo sign-in; existing demo records remain.
-
-If startup fails, check Docker Desktop and view the logs:
-
-```bash
-docker compose --profile web logs --tail=100 web initialize
-```
-
-If a port is occupied, stop the older app or change `BANK_POSTGRES_PORT`, `BANK_MONGO_PORT`, or `BANK_WEB_PORT` in `.env`.
-
-**Do not run `docker compose down -v` unless you want to delete the local database volumes.**
+If startup fails, check Docker Desktop and run `docker compose --profile web logs --tail=100 web initialize`. Stop an older app using the same port, or change `BANK_POSTGRES_PORT`, `BANK_MONGO_PORT`, or `BANK_WEB_PORT`. `docker compose down -v` deletes local database volumes.
 
 ## Help tickets and password recovery
 
-Customers create and view their own tickets under **Help tickets**. Employees use the same menu to reply, close, or reopen tickets. Closed tickets remain visible, and employees can reply after reopening them.
+Customers create and view their own tickets under **Help tickets**. Employees open the same view to reply and close or reopen tickets. Closed tickets remain visible, and employees can reply once the ticket is reopened.
 
-Registered customers can change their password under **My profile**. To reset a forgotten password, select **Forgot password?** on the customer sign-in screen and enter the email on the account. Open the reset email in the local Mailpit inbox at **http://localhost:8025**. A link expires after 30 minutes, works once, and is replaced when the customer requests a new one. Changing or resetting a password signs the customer out of existing sessions. Managed demo accounts keep their demo credentials.
+Registered customers can change their password under **My profile**. For a forgotten password, choose **Forgot password?** on the customer sign-in screen and enter the email on the account. Open the message in the local Mailpit inbox at **http://localhost:8025**. Links expire after 30 minutes and can be used once. Requesting a new link replaces the previous one. Changing or resetting a password signs that customer out of existing sessions. Managed demo accounts keep their demo credentials.
 
-Compose starts Mailpit with the web profile. Set `BANK_MAILPIT_PORT` in `.env` to change the inbox port. For a Java process running directly on your machine, start Mailpit with `docker compose --profile web up -d mailpit` and set `BANK_MAILPIT_URL=http://localhost:8025` in the Java process environment. Set `BANK_RESET_ORIGIN` if customers use a different web address. If set, `BANK_PUBLIC_ORIGIN` takes precedence.
+Compose starts Mailpit with the web profile. `BANK_MAILPIT_PORT` changes the inbox's host port. For a Java process running directly on your machine, start the inbox with `docker compose --profile web up -d mailpit` and set `BANK_MAILPIT_URL=http://localhost:8025` in the Java process environment. Set `BANK_RESET_ORIGIN` if customers use a different web address. If set, `BANK_PUBLIC_ORIGIN` takes precedence. The inbox is intended for local testing with fictional accounts.
 
-## Run the console
+## Console
 
-From the project folder containing `compose.yaml`, start Docker Desktop and wait for the engine to be running. Then start and initialize the databases:
+From the project folder, with Docker Desktop running:
 
-```bash
+```sh
 docker compose --profile web up --build -d postgres mongo initialize
+docker compose --profile web run --rm web java -jar /app/banking.jar --seed-employee
+docker compose --profile web run --rm web java -jar /app/banking.jar
 ```
 
-To create your own employee login, run:
+Choose your own employee credentials at the prompts. Customers register from the opening menu. Passwords require 12–128 characters. The menus show the options for the signed-in role. Both role menus include help tickets. Customers can change passwords in the console or request a reset email from the opening menu when Mailpit is configured. Open the reset link in the web app. Employee option 9 searches notes; leave account ID blank to search all accounts, enter tags, choose ANY/ALL, then optional author/UTC dates.
 
-```bash
-docker compose --profile web run --rm web java -jar banking.jar --seed-employee
-```
+## Code structure
 
-Enter a username, full name, and a password of 12–128 characters. Once the command reports **Employee created**, use **Employee access** in the browser or sign in as an employee in the console. Run the setup command once per employee account. To try the employee features in the browser without setting up credentials, select **Employee demo** when demo mode is enabled.
-
-To start the console:
-
-```bash
-docker compose --profile web run --rm web java -jar banking.jar
-```
-
-These commands use the same syntax in PowerShell, Git Bash, UCRT64, macOS, and Linux. The container starts in `/app`, so `banking.jar` is sufficient. If an older command reports `Unable to access jarfile C:/Program Files/Git/app/banking.jar`, use the relative path shown above.
-
-Customers register from the console's opening menu. Menus show the options available to the signed-in role, including help tickets and customer password changes. When Mailpit is configured, customers can request a reset from the opening menu and open the link in the web app. Employee option 9 searches notes. Leave the account ID blank to search all accounts, enter comma-separated tags, and choose ANY or ALL matching.
-
-## Project structure
-
-Java code is under `src/main/java/com/revature/bank/`.
+Java code is under `src/main/java/com/revature/bank/`:
 
 | Folder | Purpose |
 | --- | --- |
-| `console/` | Console menus and input |
-| `web/` | HTTP requests, sessions, and responses |
-| `service/` | Banking rules, permissions, and validation |
-| `dao/` | Database interfaces and implementations |
+| `console/`, `web/` | User input, screens, and HTTP requests/responses |
+| `service/` | Banking rules, permissions, validation, and password hashing |
+| `dao/` | Storage interfaces and JDBC/MongoDB implementations |
 | `model/` | Customer, employee, account, transaction, note, and log records |
-| `config/` | Settings and application setup |
+| `config/` | Settings and connecting application components |
 
-The frontend files are in `src/main/resources/web/`.
+Frontend HTML/CSS/JavaScript lives in `src/main/resources/web/`. Both interfaces call `BankService`, which depends on DAO interfaces instead of database drivers. `Application` supplies the implementations. Comments in the code explain the main sections.
 
-Both interfaces call `BankService`. The service depends on DAO interfaces instead of database drivers. `Application` creates and connects the implementations.
+## Databases and rules
 
-## Database design
-
-### PostgreSQL
-
-The [SQL schema](src/main/resources/db/schema.sql) defines:
+**PostgreSQL:** the [SQL schema](src/main/resources/db/schema.sql) defines:
 
 | Table | Main fields |
 | --- | --- |
 | `customers` | ID, unique username/email, password hash, name |
+| `help_tickets`, `help_ticket_replies` | Customer ticket messages, open/closed status, and employee replies |
 | `employees` | ID, unique username, password hash, name |
 | `accounts` | ID, customer foreign key, type, status, balance |
 | `transactions` | UUID, operation UUID, account/counterparty foreign keys, type, amount, resulting balance, timestamp, optional employee foreign key |
 
-PostgreSQL entity-relationship diagram:
+Customers own accounts, and accounts have transactions. Wires identify the initiating employee. Money uses `NUMERIC(19,2)` and Java `BigDecimal`. Constraints protect balances and relationships. Indexes support customer-account, account/date, and operation lookups. Transfers lock accounts in ID order and save both balances and ledger rows in one transaction; failure before commit rolls everything back. Frozen/closed accounts cannot move money. Closed accounts retain history.
 
-```mermaid
-erDiagram
-    CUSTOMERS {
-        BIGINT id PK
-        VARCHAR username UK
-        TEXT password_hash
-        VARCHAR name
-        VARCHAR email UK
-    }
-    EMPLOYEES {
-        BIGINT id PK
-        VARCHAR username UK
-        TEXT password_hash
-        VARCHAR name
-    }
-    ACCOUNTS {
-        BIGINT id PK
-        BIGINT customer_id FK
-        VARCHAR type
-        VARCHAR status
-        NUMERIC balance
-    }
-    TRANSACTIONS {
-        UUID id PK
-        UUID operation_id
-        BIGINT account_id FK
-        BIGINT counterparty_account_id FK
-        VARCHAR type
-        NUMERIC amount
-        NUMERIC resulting_balance
-        TIMESTAMPTZ created_at
-        BIGINT initiated_by_employee_id FK
-    }
-
-    CUSTOMERS ||--o{ ACCOUNTS : owns
-    ACCOUNTS ||--o{ TRANSACTIONS : records
-    ACCOUNTS o|--o{ TRANSACTIONS : counterparty
-    EMPLOYEES o|--o{ TRANSACTIONS : initiates
-```
-
-`account_id` is the account whose transaction row is being recorded; `counterparty_account_id` is optional and points to the other account in a transfer or wire. Paired transfer rows share an `operation_id`. `initiated_by_employee_id` is optional for customer transactions and populated for employee wires.
-
-Customers own accounts, and accounts have transactions. Wires identify the employee who initiated them.
-
-Money uses `NUMERIC(19,2)` in PostgreSQL and `BigDecimal` in Java. Transfers lock accounts in a consistent order and save both balances and transaction records together. Failure before commit rolls back the operation.
-
-Frozen or closed accounts cannot move money. Closed accounts retain their history. Indexes support customer-account, account/date, and operation lookups.
-
-### MongoDB
-
-`account_notes` stores published notes and private drafts. `activity_logs` stores significant employee actions.
-
-Example document shapes, with placeholder UUIDs:
+**MongoDB:** document shapes below use placeholder UUIDs:
 
 ```json
 {
-  "_id": "note-uuid",
-  "accountId": {"$numberLong": "1"},
-  "employeeId": {"$numberLong": "5"},
-  "state": "PUBLISHED",
+  "_id": "note-uuid", "accountId": {"$numberLong": "1"},
+  "employeeId": {"$numberLong": "5"}, "state": "PUBLISHED",
   "text": "Customer requested a wire.",
   "tags": ["wire-transfer", "customer-request"],
   "createdAt": {"$date": "2026-11-12T12:00:00Z"},
@@ -207,61 +90,29 @@ Example document shapes, with placeholder UUIDs:
 
 ```json
 {
-  "_id": "log-uuid",
-  "employeeId": {"$numberLong": "5"},
-  "action": "FREEZE",
-  "accountId": {"$numberLong": "1"},
+  "_id": "log-uuid", "employeeId": {"$numberLong": "5"},
+  "action": "FREEZE", "accountId": {"$numberLong": "1"},
   "customerId": {"$numberLong": "2"},
   "createdAt": {"$date": "2026-11-12T12:00:00Z"},
   "details": "Changed status to FROZEN"
 }
 ```
 
-SQL IDs use BSON int64, UUIDs use strings, and timestamps use BSON dates. The service validates account references and checks that linked transactions belong to the same account.
+These live in `account_notes` and `activity_logs`. SQL IDs use BSON int64, UUIDs use strings, and timestamps use BSON dates. The service validates SQL references and linked transactions. PostgreSQL handles related financial records and atomic transfers; MongoDB handles document-shaped notes/logs.
 
-Note indexes support tags, account/date, account/tags/author/date, tags/date, and private-draft lookups. A unique partial index on `resolvesNoteId` prevents duplicate resolutions. Log indexes support account/date, employee/action/date, and customer/date searches.
+Note indexes cover `tags` (multikey), account/date, account/tags/author/date, tags/date, draft state/author/update date, and unique partial `resolvesNoteId`. Log indexes cover account/date, employee/action/date, and customer/date. Published notes/logs are retained; private drafts support author-only edits/deletion with revision checks.
 
-Published notes and logs are retained. Private drafts support author-only editing and deletion with revision checks.
+**Tags:** every new note/draft needs at least one. The service trims/lowercases labels, replaces whitespace with hyphens, rejects blanks, and removes duplicates: ` Customer Request ` becomes `customer-request`. Limit: 10 input tags, each normalized tag up to 40 letters/digits separated by hyphens. Custom tags are allowed. Suggestions include `general`, `wire-transfer`, `customer-request`, `suspicious-activity`, `identity-verified`, `fraud-review`, `account-frozen`, `account-unfrozen`, `customer-contact`, `follow-up-required`, and `resolved`, plus existing published tags.
 
-## Note tags
+ANY uses MongoDB `$in`; ALL uses `$all`. Employees can search one/all accounts with author/date filters. Drafts stay out of shared searches/suggestions. Wires and restrictions automatically create tagged notes. A `suspicious-activity` note opens a review; resolving adds a new `resolved` note linked to that exact flag, preserving the original.
 
-Notes use tags instead of a separate category. Every new note or draft needs at least one tag.
+**Consistency:** PostgreSQL commits banking changes first; MongoDB notes/logs follow. A later MongoDB failure produces a warning without undoing completed SQL work. Re-enter missing notes with the original transaction UUID; never repeat a completed transfer. There is no distributed transaction or durable retry outbox. After an uncertain commit/network result, check history before retrying.
 
-The service trims and lowercases labels, replaces whitespace with hyphens, rejects blanks, and removes duplicates. For example:
+**Upgrades:** back up MongoDB and stop old app versions first. Initialization converts old categories to tags, preserving IDs/text/authors/dates/links and increasing draft revisions. Reload drafts afterward. Invalid historical labels or concurrent edits stop setup; fix the issue and rerun. Migration is repeatable.
 
-```text
-" Customer Request " → customer-request
-```
+## Configuration and source builds
 
-The limit is 10 input tags, with each normalized tag up to 40 characters using letters/digits separated by hyphens. Custom tags are allowed.
-
-Suggestions include `general`, `wire-transfer`, `customer-request`, `suspicious-activity`, `identity-verified`, `fraud-review`, `account-frozen`, `account-unfrozen`, `customer-contact`, `follow-up-required`, and `resolved`, plus existing published tags.
-
-ANY searches use MongoDB `$in`; ALL searches use `$all`. The `tags` array has a multikey index. Employees can search one account or all accounts and filter by author/date. Private drafts do not appear in shared searches or suggestions.
-
-A `suspicious-activity` note opens a review. Resolving it adds a new `resolved` note linked to that specific flag, preserving the original.
-
-## Consistency and security
-
-PostgreSQL is the system of record. Banking changes commit first, followed by MongoDB notes and logs. If MongoDB fails afterward, the app displays a warning without reversing completed SQL work.
-
-Re-enter missing notes using the original transaction UUID. **Never repeat a completed transfer to fix a missing note.** There is no distributed transaction or durable retry outbox. After an uncertain commit or network result, check history before retrying.
-
-The app uses prepared statements, JDBC transactions, salted PBKDF2 password hashes, server-side permission checks, and resource cleanup. Real configuration files are ignored by Git.
-
-Compose's unauthenticated, loopback-bound databases are for local development only.
-
-When upgrading older data, back up MongoDB and stop old app versions first. Initialization converts categories to tags while preserving note text, IDs, authors, dates, and links. Draft revisions increase, so reload drafts afterward. Migration can be rerun after correcting any reported invalid data or conflict.
-
-## Build without Docker for Java
-
-Install **JDK 21 and Maven 3.9+**. Start the databases:
-
-```bash
-docker compose up -d --wait
-```
-
-Copy `application.properties.example` to `application.properties` and configure:
+Docker supplies connections automatically. Without Docker for the Java app, install **JDK 21 and Maven 3.9+**, start databases with `docker compose up -d --wait`, and copy `application.properties.example` to `application.properties`:
 
 ```properties
 bank.jdbc.url=jdbc:postgresql://localhost:5433/banking
@@ -271,28 +122,26 @@ bank.mongo.uri=mongodb://localhost:27017/?serverSelectionTimeoutMS=3000
 bank.mongo.database=banking
 ```
 
-Environment alternatives are `BANK_JDBC_URL`, `BANK_DB_USER`, `BANK_DB_PASSWORD`, `BANK_MONGO_URI`, and `BANK_MONGO_DATABASE`. They override the file.
+Environment alternatives are `BANK_JDBC_URL`, `BANK_DB_USER`, `BANK_DB_PASSWORD`, `BANK_MONGO_URI`, and `BANK_MONGO_DATABASE`; they override the file. Local configuration files are ignored by Git. Passwords use salted PBKDF2 hashes, SQL uses prepared statements, and connections/resources are closed after use. Compose's unauthenticated, loopback-bound databases are for local development only.
 
-```bash
+```sh
 mvn clean package
 java -jar target/banking-1.0.0.jar --init-db
 java -jar target/banking-1.0.0.jar --seed-employee
 java -jar target/banking-1.0.0.jar
 ```
 
-No flag starts the console. Use `--web` or `--web-demo` for the browser interface.
+No flag starts the console; use `--web` or `--web-demo` for the browser. `BANK_HTTP_PORT`, `BANK_BIND_ADDRESS`, and `BANK_PUBLIC_ORIGIN` configure direct web access. Sessions are server-managed; retry-key protection lasts only within the live session.
 
 ## Tests
 
-Run database-independent tests:
-
-```bash
-mvn test
+```sh
+mvn test # 68 database-independent tests
 ```
 
-For database and console integration tests, start disposable databases and set these variables in **Git Bash/Linux**:
+For database/console tests, start disposable databases and set these in **Git Bash/Linux**:
 
-```bash
+```sh
 export BANK_TEST_JDBC_URL='jdbc:postgresql://localhost:5433/banking'
 export BANK_TEST_DB_USER=banking
 export BANK_TEST_DB_PASSWORD=''
@@ -300,18 +149,14 @@ export BANK_TEST_MONGO_URI='mongodb://localhost:27017/?serverSelectionTimeoutMS=
 mvn -Pintegration verify
 ```
 
-Integration tests create and delete their own schemas and databases.
+Integration tests create/delete their own schemas/databases. The browser scenarios need Node.js and a disposable running demo app:
 
-Browser tests need Node.js and a disposable running demo app:
-
-```bash
+```sh
 npm ci
 npx playwright install chromium
 BANK_TEST_MAILPIT_URL=http://localhost:8025 npm run test:e2e
 ```
 
-Set `BANK_TEST_MAILPIT_URL` to include the browser recovery test, and configure the web app to use the same inbox. Tests cover banking rules, permissions, tickets, password recovery, tags, notes, drafts, failures, and console/web flows. Reports are saved under `target/` and `test-results/`.
-
-GitHub Actions runs the suites. Local Compose uses MongoDB 8; CI uses MongoDB 7.0.45 through `compose.ci.yaml`.
+Set `BANK_TEST_MAILPIT_URL` to include the browser password recovery scenario and configure the web app to use the same inbox. Tests cover banking, permissions, tickets, password recovery, tags, notes/drafts, failures, and console/web flows. Reports are in `target/` and `test-results/`. GitHub Actions runs the suites; CI uses MongoDB 7.0.45 through `compose.ci.yaml`, while local Compose uses MongoDB 8.
 
 This is an educational project, not a real payment service. Production deployment and MFA are outside its scope.
